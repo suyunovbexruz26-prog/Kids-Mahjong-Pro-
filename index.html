@@ -1,0 +1,213 @@
+<!DOCTYPE html>
+<html lang="uz">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no">
+    <title>Kids Mahjong Pro 👑</title>
+    <style>
+        body {
+            margin: 0; padding: 0; 
+            background: radial-gradient(circle, #1a5c32, #05220f);
+            color: white; font-family: sans-serif;
+            overflow: hidden; touch-action: none;
+            display: flex; flex-direction: column; align-items: center;
+        }
+        .header {
+            width: 100%; height: 50px; background: rgba(0,0,0,0.7);
+            display: flex; justify-content: space-around; align-items: center;
+            font-weight: bold; font-size: 16px; z-index: 10;
+        }
+        #game-container {
+            position: relative; width: 100vw; height: calc(100vh - 130px);
+            display: flex; justify-content: center; align-items: center;
+        }
+        #board { position: relative; width: 340px; height: 400px; }
+        
+        .tile {
+            position: absolute; width: 44px; height: 58px;
+            background: #ffffff; border-radius: 4px;
+            display: flex; justify-content: center; align-items: center;
+            font-size: 32px; cursor: pointer;
+            border: 1px solid #bbb;
+            box-shadow: -1px 1px 0 #ddd, -2px 2px 0 #ccc, -3px 3px 0 #bbb, -5px 5px 8px rgba(0,0,0,0.5);
+            transition: 0.1s; user-select: none;
+        }
+        /* Qulflangan tosh (bosib bo'lmaydi) */
+        .tile.locked { filter: brightness(0.5); }
+        
+        .tile.selected { 
+            background: #fff176; transform: scale(1.1) translateY(-5px);
+            box-shadow: 0 0 15px #fff176; z-index: 1000 !important;
+        }
+        .footer {
+            width: 100%; height: 80px; background: rgba(0,0,0,0.8);
+            display: flex; justify-content: space-around; align-items: center;
+        }
+        button {
+            padding: 12px 15px; border: none; border-radius: 8px;
+            color: white; font-weight: bold; font-size: 14px; min-width: 90px;
+        }
+        .undo { background: #f57c00; }
+        .hint { background: #388e3c; }
+        .shuf { background: #1976d2; }
+    </style>
+</head>
+<body>
+
+<div class="header">
+    <span>LVL: <span id="lvl">1</span></span>
+    <span>💡: <span id="h_cnt">3</span></span>
+    <span>🔙: <span id="u_cnt">3</span></span>
+</div>
+
+<div id="game-container">
+    <div id="board"></div>
+</div>
+
+<div class="footer">
+    <button class="undo" onclick="undo()">🔙 Orqaga</button>
+    <button class="hint" onclick="hint()">💡 Yordam</button>
+    <button class="shuf" onclick="shuffle()">🔀 Aralash</button>
+</div>
+
+<script>
+const images = ['🌸','🍀','🍁','🍄','🍓','🍊','🍋','🍎','💎','⭐️','🌙','☀️','🎈','🎁','🔔','🏮'];
+let level = 1, hints = 3, undos = 3, history = [], tiles = [], selected = null;
+
+// Qatlamli shakl: Eng tepada faqat 4 ta tosh bo'ladi
+function createLayout() {
+    let pts = [];
+    // 1-Qatlam (Pastki 6x6)
+    for(let r=0; r<6; r++) {
+        for(let c=0; c<6; c++) pts.push({ x: c*48 + 25, y: r*62 + 20, z: 0 });
+    }
+    // 2-Qatlam (O'rta 4x4)
+    for(let r=0; r<4; r++) {
+        for(let c=0; c<4; c++) pts.push({ x: c*48 + 73, y: r*62 + 82, z: 1 });
+    }
+    // 3-Qatlam (Eng tepasi - FAQAT 4 TA TOSH)
+    for(let r=0; r<2; r++) {
+        for(let c=0; c<2; c++) pts.push({ x: c*48 + 121, y: r*62 + 144, z: 2 });
+    }
+    return pts;
+}
+
+// Toshni qulflash mantiqi (Tepasi yopiq yoki ikki yon tomoni yopiq bo'lsa)
+function isTileLocked(t) {
+    // 1. Tepasida tosh bormi?
+    const hasTop = tiles.some(o => !o.hide && o.z > t.z && 
+        Math.abs(o.x - t.x) < 40 && Math.abs(o.y - t.y) < 50);
+    if (hasTop) return true;
+
+    // 2. Yonlari qisilganmi? (Chapda VA O'ngda tosh bo'lsa qulflanadi)
+    const hasLeft = tiles.some(o => !o.hide && o.z === t.z && o.x < t.x - 40 && o.x > t.x - 55 && Math.abs(o.y - t.y) < 10);
+    const hasRight = tiles.some(o => !o.hide && o.z === t.z && o.x > t.x + 40 && o.x < t.x + 55 && Math.abs(o.y - t.y) < 10);
+    
+    return hasLeft && hasRight;
+}
+
+function init() {
+    const board = document.getElementById('board');
+    board.innerHTML = '';
+    let layout = createLayout();
+    
+    if(layout.length % 2 !== 0) layout.pop();
+
+    let gameIcons = [];
+    for(let i=0; i<layout.length/2; i++) {
+        let icon = images[i % images.length];
+        gameIcons.push(icon, icon);
+    }
+    gameIcons.sort(() => Math.random() - 0.5);
+
+    tiles = layout.map((p, i) => ({ ...p, img: gameIcons[i], id: i, hide: false }));
+    render();
+}
+
+function render() {
+    const board = document.getElementById('board');
+    board.innerHTML = '';
+    document.getElementById('lvl').innerText = level;
+    document.getElementById('h_cnt').innerText = hints;
+    document.getElementById('u_cnt').innerText = undos;
+
+    tiles.sort((a,b) => a.z - b.z).forEach(t => {
+        if(t.hide) return;
+        const d = document.createElement('div');
+        d.className = 'tile';
+        
+        const locked = isTileLocked(t);
+        if(locked) d.classList.add('locked');
+
+        d.style.left = t.x + 'px';
+        d.style.top = t.y + 'px';
+        d.style.zIndex = t.z;
+        d.innerHTML = t.img;
+
+        d.onclick = () => {
+            if(locked) return; // Qulflangan bo'lsa hech narsa qilma
+            
+            if(selected && selected.id === t.id) {
+                d.classList.remove('selected');
+                selected = null; return;
+            }
+            d.classList.add('selected');
+            if(!selected) {
+                selected = { ...t, el: d };
+            } else {
+                if(selected.img === t.img) {
+                    // Ikkita bir xil topildi - o'chiriladi
+                    history.push([selected.id, t.id]);
+                    tiles.find(x => x.id === selected.id).hide = true;
+                    t.hide = true;
+                    selected = null;
+                    render();
+                    if(tiles.every(x => x.hide)) {
+                        level++;
+                        if((level-1)%10===0) { hints+=2; undos+=2; alert("Super! Bonuslar berildi!"); }
+                        init();
+                    }
+                } else {
+                    let first = selected.el;
+                    setTimeout(() => { first.classList.remove('selected'); d.classList.remove('selected'); }, 300);
+                    selected = null;
+                }
+            }
+        };
+        board.appendChild(d);
+    });
+}
+
+function undo() {
+    if(undos > 0 && history.length > 0) {
+        let last = history.pop();
+        last.forEach(id => tiles.find(x => x.id === id).hide = false);
+        undos--; render();
+    }
+}
+
+function hint() {
+    if(hints <= 0) return;
+    const free = tiles.filter(t => !t.hide && !isTileLocked(t));
+    for(let i=0; i<free.length; i++) {
+        for(let j=i+1; j<free.length; j++) {
+            if(free[i].img === free[j].img) {
+                hints--; alert("Maslahat: " + free[i].img);
+                render(); return;
+            }
+        }
+    }
+}
+
+function shuffle() {
+    const vis = tiles.filter(t => !t.hide);
+    const imgs = vis.map(t => t.img).sort(() => Math.random() - 0.5);
+    let i = 0;
+    tiles.forEach(t => { if(!t.hide) t.img = imgs[i++]; });
+    render();
+}
+
+init();
+</script>
+</body>
+</html>
